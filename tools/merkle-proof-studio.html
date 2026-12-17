@@ -1,0 +1,2539 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Merkle Tree &amp; Airdrop Proof Studio — One File Tools</title>
+    <meta name="description" content="Build EVM Merkle trees from allowlists or token airdrops, inspect Keccak-256 / SHA-256 proof paths visually, verify proofs step-by-step, and export Solidity MerkleProof contracts offline." />
+    <meta name="color-scheme" content="dark light" />
+
+    <!-- Google Fonts aligned with One File Tools -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700;800&family=Nunito:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+    <!-- Theme FOUC prevention -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("merkle_studio_theme");
+          if (t !== "light" && t !== "dark") {
+            t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          }
+          document.documentElement.setAttribute("data-theme", t);
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
+
+    <style>
+      /* ========================================
+         Design Tokens & Theme Variables
+         ======================================== */
+      :root {
+        --font-heading: "Oxanium", -apple-system, BlinkMacSystemFont, sans-serif;
+        --font-sans: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+        --accent: #6d5efc;
+        --accent-hover: #5a4bf0;
+        --accent-soft: rgba(109, 94, 252, 0.15);
+        --accent-ring: rgba(109, 94, 252, 0.45);
+
+        --green: #34c98a;
+        --green-soft: rgba(52, 201, 138, 0.15);
+        --cyan: #38bdf8;
+        --cyan-soft: rgba(56, 189, 248, 0.15);
+        --amber: #e7a13a;
+        --amber-soft: rgba(231, 161, 58, 0.16);
+        --red: #f85149;
+        --red-soft: rgba(248, 81, 73, 0.15);
+
+        --radius-sm: 6px;
+        --radius: 12px;
+        --radius-lg: 16px;
+        --maxw: 1360px;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      [data-theme="dark"] {
+        --bg: #08080b;
+        --bg-elev: #0f1015;
+        --surface: #14151c;
+        --surface-2: #1b1c25;
+        --surface-hover: #22232f;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.17);
+        --text: #f1f2f6;
+        --text-muted: #a1a4b3;
+        --text-faint: #6c6f80;
+        --shadow: 0 2px 6px rgba(0, 0, 0, 0.4), 0 14px 32px -14px rgba(0, 0, 0, 0.7);
+      }
+
+      [data-theme="light"] {
+        --bg: #f6f7fb;
+        --bg-elev: #ffffff;
+        --surface: #ffffff;
+        --surface-2: #f0f2f7;
+        --surface-hover: #e7eaf2;
+        --border: rgba(15, 23, 42, 0.1);
+        --border-strong: rgba(15, 23, 42, 0.2);
+        --text: #111827;
+        --text-muted: #4b5563;
+        --text-faint: #6b7280;
+        --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 10px 26px -12px rgba(15, 23, 42, 0.12);
+      }
+
+      /* ========================================
+         Reset & Base
+         ======================================== */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: var(--font-sans);
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible,
+      [tabindex]:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      /* ========================================
+         Page Shell & Header
+         ======================================== */
+      .app-shell {
+        width: 100%;
+        max-width: var(--maxw);
+        margin: 0 auto;
+        padding: 1.25rem 1.25rem 2.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        overflow-x: clip;
+      }
+
+      .app-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+        min-width: 0;
+        flex: 1 1 260px;
+      }
+
+      .brand > div:last-child {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .brand-badge {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        background: linear-gradient(135deg, var(--accent), #38bdf8);
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-family: var(--font-heading);
+        font-weight: 800;
+        font-size: 1.1rem;
+        flex-shrink: 0;
+        box-shadow: 0 6px 18px -6px rgba(109, 94, 252, 0.65);
+      }
+
+      .brand h1 {
+        font-family: var(--font-heading);
+        font-size: clamp(1.15rem, 2.2vw, 1.55rem);
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        line-height: 1.2;
+      }
+
+      .brand p {
+        font-size: 0.86rem;
+        color: var(--text-muted);
+      }
+
+      .header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      /* ========================================
+         Buttons & Pills
+         ======================================== */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        padding: 0.48rem 0.85rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 0.84rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 100ms var(--ease);
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        background: var(--surface-hover);
+      }
+
+      .btn:active {
+        transform: translateY(1px);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+
+      .btn-sm {
+        padding: 0.34rem 0.65rem;
+        font-size: 0.78rem;
+      }
+
+      .btn-icon {
+        padding: 0.48rem 0.65rem;
+      }
+
+      .preset-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.45rem;
+      }
+
+      .preset-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-faint);
+        margin-right: 0.2rem;
+      }
+
+      .pill {
+        padding: 0.32rem 0.72rem;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 140ms var(--ease);
+      }
+
+      .pill:hover {
+        border-color: var(--accent);
+        color: var(--text);
+      }
+
+      .pill.active {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--text);
+      }
+
+      /* ========================================
+         Merkle Root Summary Strip
+         ======================================== */
+      .root-banner {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 0.9rem 1.1rem;
+        box-shadow: var(--shadow);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.9rem;
+      }
+
+      .root-main {
+        display: flex;
+        flex-direction: column;
+        gap: 0.22rem;
+        min-width: 0;
+        flex: 1 1 260px;
+      }
+
+      .root-eyebrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--text-muted);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+
+      .badge-accent {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .badge-green {
+        background: var(--green-soft);
+        color: var(--green);
+      }
+
+      .badge-cyan {
+        background: var(--cyan-soft);
+        color: var(--cyan);
+      }
+
+      .badge-amber {
+        background: var(--amber-soft);
+        color: var(--amber);
+      }
+
+      .badge-red {
+        background: var(--red-soft);
+        color: var(--red);
+      }
+
+      .root-hash-row {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+      }
+
+      .mono-hash {
+        font-family: var(--font-mono);
+        font-size: 0.92rem;
+        font-weight: 600;
+        word-break: break-all;
+        color: var(--text);
+      }
+
+      .root-stats {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+      }
+
+      .stat-chip {
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 0.38rem 0.7rem;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .stat-chip span {
+        font-size: 0.69rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-faint);
+        font-weight: 700;
+      }
+
+      .stat-chip strong {
+        font-family: var(--font-heading);
+        font-size: 0.98rem;
+        font-weight: 700;
+      }
+
+      /* ========================================
+         Main Grid Layout
+         ======================================== */
+      .workspace-grid {
+        display: grid;
+        grid-template-columns: minmax(340px, 470px) minmax(0, 1fr);
+        gap: 1rem;
+        align-items: start;
+      }
+
+      @media (max-width: 980px) {
+        .workspace-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 480px) {
+        .app-shell {
+          padding: 0.9rem 0.85rem 2rem;
+        }
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        min-width: 0;
+      }
+
+      .card-header {
+        padding: 0.85rem 1rem;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+        background: var(--bg-elev);
+      }
+
+      .card-title {
+        font-family: var(--font-heading);
+        font-size: 0.98rem;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+      }
+
+      .card-body {
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+        min-width: 0;
+      }
+
+      /* ========================================
+         Controls & Inputs
+         ======================================== */
+      .config-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.65rem;
+      }
+
+      @media (max-width: 520px) {
+        .config-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.28rem;
+        min-width: 0;
+      }
+
+      .field label {
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: var(--text-muted);
+      }
+
+      .input,
+      .select,
+      .textarea {
+        width: 100%;
+        padding: 0.46rem 0.65rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 0.84rem;
+      }
+
+      .textarea {
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        resize: vertical;
+        min-height: 180px;
+        line-height: 1.45;
+      }
+
+      .toggle-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding: 0.55rem 0.7rem;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+      }
+
+      .check-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.42rem;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--text-muted);
+        cursor: pointer;
+      }
+
+      .check-label input[type="checkbox"] {
+        accent-color: var(--accent);
+        width: 15px;
+        height: 15px;
+        cursor: pointer;
+      }
+
+      /* ========================================
+         Leaves Table
+         ======================================== */
+      .segmented {
+        display: inline-flex;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 2px;
+      }
+
+      .segmented button {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        padding: 0.28rem 0.62rem;
+        border-radius: 4px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .segmented button.active {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .leaf-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        max-height: 410px;
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+
+      .leaf-row {
+        display: grid;
+        grid-template-columns: 26px minmax(0, 1fr) 28px;
+        gap: 0.45rem;
+        align-items: center;
+        padding: 0.48rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        transition: border-color 140ms var(--ease), background 140ms var(--ease);
+      }
+
+      .leaf-row.selected {
+        border-color: var(--green);
+        background: var(--green-soft);
+      }
+
+      .leaf-row.invalid {
+        border-color: var(--red);
+      }
+
+      .leaf-select-btn {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        font-family: var(--font-mono);
+        font-size: 0.74rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+      }
+
+      .leaf-row.selected .leaf-select-btn {
+        background: var(--green);
+        border-color: var(--green);
+        color: #062115;
+      }
+
+      .leaf-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 1.45fr) minmax(90px, 0.85fr);
+        gap: 0.4rem;
+      }
+
+      .leaf-fields.single-col {
+        grid-template-columns: 1fr;
+      }
+
+      .leaf-fields input {
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        padding: 0.36rem 0.5rem;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        min-width: 0;
+      }
+
+      .row-del-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-faint);
+        cursor: pointer;
+        font-size: 1rem;
+        display: grid;
+        place-items: center;
+      }
+
+      .row-del-btn:hover {
+        color: var(--red);
+        background: var(--red-soft);
+      }
+
+      .notice-box {
+        padding: 0.55rem 0.75rem;
+        border-radius: var(--radius-sm);
+        font-size: 0.8rem;
+        border: 1px solid transparent;
+      }
+
+      .notice-warn {
+        background: var(--amber-soft);
+        border-color: rgba(231, 161, 58, 0.35);
+        color: var(--amber);
+      }
+
+      .notice-error {
+        background: var(--red-soft);
+        border-color: rgba(248, 81, 73, 0.35);
+        color: var(--red);
+      }
+
+      .notice-info {
+        background: var(--cyan-soft);
+        border-color: rgba(56, 189, 248, 0.35);
+        color: var(--text);
+      }
+
+      /* ========================================
+         Right Studio Tabs & Tree SVG
+         ======================================== */
+      .studio-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+      }
+
+      .tab-btn {
+        padding: 0.42rem 0.78rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 0.83rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .tab-btn:hover {
+        color: var(--text);
+        background: var(--surface-2);
+      }
+
+      .tab-btn.active {
+        background: var(--accent-soft);
+        border-color: rgba(109, 94, 252, 0.4);
+        color: var(--text);
+      }
+
+      .tab-panel {
+        display: none;
+        flex-direction: column;
+        gap: 0.9rem;
+        min-width: 0;
+      }
+
+      .tab-panel.active {
+        display: flex;
+      }
+
+      .tree-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.65rem;
+      }
+
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.7rem;
+        font-size: 0.76rem;
+        color: var(--text-muted);
+      }
+
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+
+      .legend-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+
+      .tree-viewport {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--bg-elev);
+        overflow: auto;
+        min-height: 280px;
+        max-height: 440px;
+        max-width: 100%;
+        position: relative;
+      }
+
+      .tree-svg {
+        display: block;
+        margin: 0 auto;
+        transform-origin: top center;
+      }
+
+      .tree-node {
+        cursor: pointer;
+      }
+
+      .tree-node rect {
+        transition: filter 140ms var(--ease), stroke-width 140ms var(--ease);
+      }
+
+      .tree-node:hover rect {
+        filter: brightness(1.12);
+      }
+
+      .node-inspector {
+        padding: 0.7rem 0.85rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: 0.81rem;
+      }
+
+      .node-inspector code {
+        font-family: var(--font-mono);
+        font-size: 0.77rem;
+        word-break: break-all;
+      }
+
+      /* ========================================
+         Proof Trace & Code Blocks
+         ======================================== */
+      .code-box {
+        background: var(--bg-elev);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 0.75rem 0.85rem;
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        line-height: 1.5;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+
+      .trace-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+
+      .trace-step {
+        padding: 0.6rem 0.75rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+
+      .trace-step-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+      }
+
+      .trace-step code {
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        color: var(--text-muted);
+        word-break: break-all;
+      }
+
+      .verdict-banner {
+        padding: 0.75rem 0.9rem;
+        border-radius: var(--radius-sm);
+        font-weight: 700;
+        font-size: 0.9rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        border: 1px solid transparent;
+      }
+
+      .verdict-valid {
+        background: var(--green-soft);
+        border-color: rgba(52, 201, 138, 0.45);
+        color: var(--green);
+      }
+
+      .verdict-invalid {
+        background: var(--red-soft);
+        border-color: rgba(248, 81, 73, 0.45);
+        color: var(--red);
+      }
+
+      .section-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+
+      .section-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+      }
+
+      /* ========================================
+         Footer
+         ======================================== */
+      .app-footer {
+        margin-top: 0.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+      }
+
+      .app-footer a {
+        color: var(--accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+
+      .app-footer a:hover {
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="app-header">
+        <div class="brand">
+          <div class="brand-badge" aria-hidden="true">M3</div>
+          <div>
+            <h1>Merkle Tree &amp; Airdrop Proof Studio</h1>
+            <p>Build EVM Merkle trees, visualize sibling proof paths, verify claims offline, and export Solidity contracts.</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-sm" id="btnExportJson">Export Proofs JSON</button>
+          <button type="button" class="btn btn-sm btn-icon" id="btnTheme" aria-label="Toggle light or dark theme" title="Toggle theme">Theme</button>
+        </div>
+      </header>
+
+      <!-- Presets -->
+      <div class="preset-bar" role="group" aria-label="Sample datasets">
+        <span class="preset-label">Presets:</span>
+        <button type="button" class="pill active" data-preset="airdrop">Token Airdrop (OZ Standard)</button>
+        <button type="button" class="pill" data-preset="nft">NFT Allowlist (Addresses)</button>
+        <button type="button" class="pill" data-preset="dao">DAO Snapshot (5 Leaves)</button>
+        <button type="button" class="pill" data-preset="minimal">Minimal 4-Leaf Demo</button>
+      </div>
+
+      <!-- Root Summary Banner -->
+      <section class="root-banner" aria-label="Merkle root summary">
+        <div class="root-main">
+          <div class="root-eyebrow">
+            <span>Merkle Root</span>
+            <span class="badge badge-accent" id="badgeAlgo">Keccak-256</span>
+            <span class="badge badge-green" id="badgeCompat">OZ MerkleProof.sol Ready</span>
+          </div>
+          <div class="root-hash-row">
+            <code class="mono-hash" id="merkleRootOutput">0x0000...</code>
+            <button type="button" class="btn btn-sm" id="btnCopyRoot">Copy Root</button>
+          </div>
+        </div>
+        <div class="root-stats">
+          <div class="stat-chip">
+            <span>Leaves</span>
+            <strong id="statLeaves">0</strong>
+          </div>
+          <div class="stat-chip">
+            <span>Depth</span>
+            <strong id="statDepth">0</strong>
+          </div>
+          <div class="stat-chip">
+            <span>Proof Size</span>
+            <strong id="statProofLen">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Workspace -->
+      <main class="workspace-grid">
+        <!-- Left Panel: Encoding Config & Leaves -->
+        <section class="card" aria-label="Leaf builder and encoding options">
+          <div class="card-header">
+            <h2 class="card-title">1. Leaves &amp; Encoding</h2>
+            <div class="segmented" role="tablist" aria-label="Input mode">
+              <button type="button" class="active" id="modeTableBtn" role="tab" aria-selected="true">Table</button>
+              <button type="button" id="modeBulkBtn" role="tab" aria-selected="false">Bulk CSV</button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="config-grid">
+              <div class="field">
+                <label for="encodingMode">Leaf Encoding</label>
+                <select id="encodingMode" class="select">
+                  <option value="oz-standard">OZ Standard (abi.encode 2x)</option>
+                  <option value="packed-airdrop">Packed (abi.encodePacked)</option>
+                  <option value="address-only">Allowlist (Address only)</option>
+                  <option value="raw-text">Raw UTF-8 String</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="hashAlgo">Hash Function</label>
+                <select id="hashAlgo" class="select">
+                  <option value="keccak256">Keccak-256 (EVM)</option>
+                  <option value="sha256">SHA-256 (Generic)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toggle-row">
+              <label class="check-label">
+                <input type="checkbox" id="optSortPairs" checked />
+                Sort pairs (OZ MerkleProof.sol)
+              </label>
+              <label class="check-label">
+                <input type="checkbox" id="optSortLeaves" checked />
+                Sort leaves deterministically
+              </label>
+              <label class="check-label" id="amountUnitWrap">
+                <input type="checkbox" id="optEtherUnits" />
+                Multiply amount × 10¹⁸ (Wei)
+              </label>
+            </div>
+
+            <div id="validationAlert" class="notice-box notice-warn" style="display: none;"></div>
+
+            <!-- Table Editor -->
+            <div id="tableEditorWrap">
+              <div class="section-row" style="margin-bottom: 0.45rem;">
+                <span class="section-label" id="tableHintLabel">Click # to inspect leaf proof</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btnAddRow">+ Add Entry</button>
+              </div>
+              <div class="leaf-list" id="leafList"></div>
+            </div>
+
+            <!-- Bulk CSV / Text Editor -->
+            <div id="bulkEditorWrap" style="display: none;">
+              <div class="section-row" style="margin-bottom: 0.4rem;">
+                <span class="section-label">One entry per line (address,amount or text)</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btnApplyBulk">Apply Lines</button>
+              </div>
+              <textarea id="bulkInput" class="textarea" spellcheck="false" aria-label="Bulk leaf entries"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Panel: Visualizer, Proof Inspector, Verifier & Solidity -->
+        <section class="card" aria-label="Merkle tree visualizer and proof inspector">
+          <div class="card-header">
+            <div class="studio-tabs" role="tablist" aria-label="Studio views">
+              <button type="button" class="tab-btn active" data-tab="tree" role="tab" aria-selected="true">Visual Tree</button>
+              <button type="button" class="tab-btn" data-tab="proof" role="tab" aria-selected="false">Proof &amp; Trace</button>
+              <button type="button" class="tab-btn" data-tab="verify" role="tab" aria-selected="false">Verify &amp; Solidity</button>
+            </div>
+            <div id="selectedLeafChip" class="badge badge-green">Leaf #0 selected</div>
+          </div>
+
+          <div class="card-body">
+            <!-- TAB 1: Visual Tree -->
+            <div class="tab-panel active" id="panel-tree" role="tabpanel">
+              <div class="tree-toolbar">
+                <div class="legend">
+                  <span class="legend-item"><span class="legend-dot" style="background: var(--accent);"></span>Root / Path</span>
+                  <span class="legend-item"><span class="legend-dot" style="background: var(--green);"></span>Selected Leaf</span>
+                  <span class="legend-item"><span class="legend-dot" style="background: var(--cyan);"></span>Proof Sibling</span>
+                  <span class="legend-item"><span class="legend-dot" style="background: var(--amber);"></span>Promoted Odd</span>
+                </div>
+                <div style="display: flex; gap: 0.35rem;">
+                  <button type="button" class="btn btn-sm" id="btnZoomOut" aria-label="Zoom out">−</button>
+                  <button type="button" class="btn btn-sm" id="btnZoomReset">100%</button>
+                  <button type="button" class="btn btn-sm" id="btnZoomIn" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+
+              <div class="tree-viewport" id="treeViewport">
+                <svg id="treeSvg" class="tree-svg" role="img" aria-label="Interactive Merkle tree diagram"></svg>
+              </div>
+
+              <div class="node-inspector" id="nodeInspector">
+                <div class="section-row">
+                  <strong id="inspectorTitle">Click any node in the tree to inspect its hash &amp; children</strong>
+                  <button type="button" class="btn btn-sm" id="btnCopyNodeHash">Copy Hash</button>
+                </div>
+                <code id="inspectorHash">—</code>
+                <span id="inspectorMeta" style="color: var(--text-muted); font-size: 0.78rem;">Select a leaf to highlight its proof siblings (`bytes32[]`) and computed root path.</span>
+              </div>
+            </div>
+
+            <!-- TAB 2: Proof & Trace -->
+            <div class="tab-panel" id="panel-proof" role="tabpanel">
+              <div class="section-row">
+                <span class="section-label">Selected Leaf Details</span>
+                <button type="button" class="btn btn-sm" id="btnCopyLeafHash">Copy Leaf Hash</button>
+              </div>
+              <div class="code-box" id="leafDetailBox">—</div>
+
+              <div class="section-row">
+                <span class="section-label">Merkle Proof (<span id="proofCountLabel">0</span> siblings)</span>
+                <div style="display: flex; gap: 0.4rem;">
+                  <button type="button" class="btn btn-sm" id="btnLoadIntoVerifier">Test in Verifier</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnCopyProof">Copy Proof JSON</button>
+                </div>
+              </div>
+              <div class="code-box" id="proofJsonBox">[]</div>
+
+              <span class="section-label">Step-by-Step Verification Trace</span>
+              <div class="trace-list" id="traceList"></div>
+            </div>
+
+            <!-- TAB 3: Standalone Verifier & Solidity -->
+            <div class="tab-panel" id="panel-verify" role="tabpanel">
+              <div class="section-row">
+                <span class="section-label">Offline Proof Verifier</span>
+                <div style="display: flex; gap: 0.4rem;">
+                  <button type="button" class="btn btn-sm" id="btnVerifySync">Load Selected Leaf</button>
+                  <button type="button" class="btn btn-sm" id="btnVerifyTamper">Simulate Tampered Leaf</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="verifyRoot">Expected Merkle Root (bytes32)</label>
+                <input id="verifyRoot" class="input" style="font-family: var(--font-mono);" placeholder="0x..." />
+              </div>
+
+              <div class="field">
+                <label for="verifyLeaf">Target Leaf (enter 0x... 32-byte hash OR raw value matching current encoding)</label>
+                <input id="verifyLeaf" class="input" style="font-family: var(--font-mono);" placeholder="0x... or 0xAddress,100" />
+              </div>
+
+              <div class="field">
+                <label for="verifyProof">Proof Array (JSON array of bytes32 hex strings)</label>
+                <textarea id="verifyProof" class="textarea" style="min-height: 92px;" spellcheck="false" placeholder='["0x..."]'></textarea>
+              </div>
+
+              <div id="verifyVerdict" class="verdict-banner verdict-valid">
+                <span id="verifyVerdictText">Enter root, leaf, and proof to verify.</span>
+                <span id="verifyVerdictHash" style="font-family: var(--font-mono); font-size: 0.78rem;"></span>
+              </div>
+
+              <div class="section-row" style="margin-top: 0.35rem;">
+                <span class="section-label">Solidity Smart Contract (OpenZeppelin v5)</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btnCopySolidity">Copy Solidity</button>
+              </div>
+              <pre class="code-box" id="solidityOutput"></pre>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer class="app-footer">
+        <span>100% client-side Keccak-256 &amp; SHA-256. No private keys or RPC calls required.</span>
+        <span>Part of <a href="https://github.com/praveenscience/One-File-Tools" target="_blank" rel="noopener noreferrer">One File Tools</a></span>
+      </footer>
+    </div>
+
+    <script>
+      /* ========================================
+         Pure-JS Keccak-256 & SHA-256 Primitives
+         Works 100% offline (including file://)
+         ======================================== */
+      const M64 = (1n << 64n) - 1n;
+      const rotl64 = (x, n) => (n === 0n ? x : ((x << n) | (x >> (64n - n))) & M64);
+      const KECCAK_RC = [0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n, 0x000000000000808bn, 0x0000000080000001n, 0x8000000080008081n, 0x8000000000008009n, 0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an, 0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n, 0x8000000000008002n, 0x8000000000000080n, 0x000000000000800an, 0x800000008000000an, 0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n];
+      const KECCAK_RHO = [0n, 1n, 62n, 28n, 27n, 36n, 44n, 6n, 55n, 20n, 3n, 10n, 43n, 25n, 39n, 41n, 45n, 15n, 21n, 8n, 18n, 2n, 61n, 56n, 14n];
+
+      function keccakF1600(state) {
+        const C = new Array(5);
+        const D = new Array(5);
+        const B = new Array(25);
+        for (let round = 0; round < 24; round++) {
+          for (let x = 0; x < 5; x++) {
+            C[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
+          }
+          for (let x = 0; x < 5; x++) {
+            D[x] = C[(x + 4) % 5] ^ rotl64(C[(x + 1) % 5], 1n);
+            for (let y = 0; y < 25; y += 5) state[x + y] ^= D[x];
+          }
+          for (let x = 0; x < 5; x++) {
+            for (let y = 0; y < 5; y++) {
+              const idx = x + 5 * y;
+              const nextIdx = y + 5 * ((2 * x + 3 * y) % 5);
+              B[nextIdx] = rotl64(state[idx], KECCAK_RHO[idx]);
+            }
+          }
+          for (let y = 0; y < 25; y += 5) {
+            for (let x = 0; x < 5; x++) {
+              state[x + y] = B[x + y] ^ ((~B[((x + 1) % 5) + y] & M64) & B[((x + 2) % 5) + y]);
+            }
+          }
+          state[0] ^= KECCAK_RC[round];
+        }
+      }
+
+      function keccak256Bytes(inputBytes) {
+        const rate = 136;
+        const paddedLen = Math.ceil((inputBytes.length + 1) / rate) * rate;
+        const padded = new Uint8Array(paddedLen);
+        padded.set(inputBytes);
+        padded[inputBytes.length] ^= 0x01; // Ethereum Keccak-256 domain separator
+        padded[paddedLen - 1] ^= 0x80;
+
+        const state = new Array(25).fill(0n);
+        for (let offset = 0; offset < paddedLen; offset += rate) {
+          for (let i = 0; i < rate / 8; i++) {
+            let lane = 0n;
+            for (let b = 0; b < 8; b++) {
+              lane |= BigInt(padded[offset + i * 8 + b]) << BigInt(b * 8);
+            }
+            state[i] ^= lane;
+          }
+          keccakF1600(state);
+        }
+
+        const out = new Uint8Array(32);
+        for (let i = 0; i < 4; i++) {
+          const lane = state[i];
+          for (let b = 0; b < 8; b++) {
+            out[i * 8 + b] = Number((lane >> BigInt(b * 8)) & 0xffn);
+          }
+        }
+        return out;
+      }
+
+      const SHA256_K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+
+      function sha256Bytes(inputBytes) {
+        const rotr = (v, n) => (v >>> n) | (v << (32 - n));
+        const bitLen = inputBytes.length * 8;
+        const paddedLen = Math.ceil((inputBytes.length + 9) / 64) * 64;
+        const padded = new Uint8Array(paddedLen);
+        padded.set(inputBytes);
+        padded[inputBytes.length] = 0x80;
+        const dv = new DataView(padded.buffer);
+        dv.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+        dv.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+        let h0 = 0x6a09e667;
+        let h1 = 0xbb67ae85;
+        let h2 = 0x3c6ef372;
+        let h3 = 0xa54ff53a;
+        let h4 = 0x510e527f;
+        let h5 = 0x9b05688c;
+        let h6 = 0x1f83d9ab;
+        let h7 = 0x5be0cd19;
+        const w = new Int32Array(64);
+
+        for (let off = 0; off < paddedLen; off += 64) {
+          for (let i = 0; i < 16; i++) w[i] = dv.getInt32(off + i * 4, false);
+          for (let i = 16; i < 64; i++) {
+            const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+          }
+          let a = h0;
+          let b = h1;
+          let c = h2;
+          let d = h3;
+          let e = h4;
+          let f = h5;
+          let g = h6;
+          let h = h7;
+          for (let i = 0; i < 64; i++) {
+            const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0;
+            const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) | 0;
+            h = g;
+            g = f;
+            f = e;
+            e = (d + temp1) | 0;
+            d = c;
+            c = b;
+            b = a;
+            a = (temp1 + temp2) | 0;
+          }
+          h0 = (h0 + a) | 0;
+          h1 = (h1 + b) | 0;
+          h2 = (h2 + c) | 0;
+          h3 = (h3 + d) | 0;
+          h4 = (h4 + e) | 0;
+          h5 = (h5 + f) | 0;
+          h6 = (h6 + g) | 0;
+          h7 = (h7 + h) | 0;
+        }
+        const out = new Uint8Array(32);
+        const outDv = new DataView(out.buffer);
+        [h0, h1, h2, h3, h4, h5, h6, h7].forEach((val, idx) => outDv.setUint32(idx * 4, val >>> 0, false));
+        return out;
+      }
+
+      /* ========================================
+         Byte / EVM ABI Encoding Helpers
+         ======================================== */
+      const utf8Encoder = new TextEncoder();
+
+      function bytesToHex(bytes) {
+        return "0x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      }
+
+      function hexToBytes(hex) {
+        const clean = hex.trim().replace(/^0x/i, "");
+        if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) return null;
+        const out = new Uint8Array(clean.length / 2);
+        for (let i = 0; i < out.length; i++) {
+          out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+      }
+
+      function concatBytes(a, b) {
+        const out = new Uint8Array(a.length + b.length);
+        out.set(a, 0);
+        out.set(b, a.length);
+        return out;
+      }
+
+      function isValidAddress(addr) {
+        return /^0x[0-9a-fA-F]{40}$/.test(addr.trim());
+      }
+
+      function toChecksumAddress(addr) {
+        const clean = addr.trim().toLowerCase().replace(/^0x/, "");
+        const hashHex = bytesToHex(keccak256Bytes(utf8Encoder.encode(clean))).slice(2);
+        let out = "0x";
+        for (let i = 0; i < 40; i++) {
+          out += parseInt(hashHex[i], 16) >= 8 ? clean[i].toUpperCase() : clean[i];
+        }
+        return out;
+      }
+
+      function parseUint256(valStr, multiply1e18) {
+        const s = String(valStr || "").trim();
+        if (!s) return null;
+        if (multiply1e18) {
+          if (!/^\d+(\.\d{1,18})?$/.test(s)) return null;
+          const [whole, frac = ""] = s.split(".");
+          const paddedFrac = frac.padEnd(18, "0");
+          return BigInt(whole) * 10n ** 18n + BigInt(paddedFrac || "0");
+        }
+        if (!/^\d+$/.test(s)) return null;
+        const n = BigInt(s);
+        if (n < 0n || n >= 1n << 256n) return null;
+        return n;
+      }
+
+      function uint256ToBytes32(n) {
+        const hex = n.toString(16).padStart(64, "0");
+        return hexToBytes(hex);
+      }
+
+      function hashBytes(bytes, algo) {
+        return algo === "sha256" ? sha256Bytes(bytes) : keccak256Bytes(bytes);
+      }
+
+      function encodeAndHashLeaf(entry, encodingMode, hashAlgo, multiply1e18) {
+        if (encodingMode === "raw-text") {
+          const text = entry.raw || entry.address || "";
+          const encoded = utf8Encoder.encode(text);
+          const leafBytes = hashBytes(encoded, hashAlgo);
+          return {
+            valid: text.length > 0,
+            error: text.length > 0 ? null : "Empty leaf text",
+            label: text.length > 16 ? text.slice(0, 14) + "…" : text || "(empty)",
+            encodedHex: bytesToHex(encoded),
+            innerHashHex: null,
+            leafHex: bytesToHex(leafBytes),
+            leafBytes
+          };
+        }
+
+        if (!isValidAddress(entry.address)) {
+          return { valid: false, error: `Invalid address: ${entry.address || "(empty)"}`, label: "Invalid", leafHex: null };
+        }
+        const addrBytes20 = hexToBytes(entry.address);
+
+        if (encodingMode === "address-only") {
+          const leafBytes = hashBytes(addrBytes20, hashAlgo);
+          return {
+            valid: true,
+            error: null,
+            label: `${toChecksumAddress(entry.address).slice(0, 6)}…${entry.address.slice(-4)}`,
+            encodedHex: bytesToHex(addrBytes20),
+            innerHashHex: null,
+            leafHex: bytesToHex(leafBytes),
+            leafBytes
+          };
+        }
+
+        const amount = parseUint256(entry.amount, multiply1e18);
+        if (amount === null) {
+          return { valid: false, error: `Invalid uint256 amount for ${entry.address.slice(0, 8)}…`, label: "Invalid", leafHex: null };
+        }
+        const amtBytes32 = uint256ToBytes32(amount);
+
+        if (encodingMode === "packed-airdrop") {
+          const encoded = concatBytes(addrBytes20, amtBytes32);
+          const leafBytes = hashBytes(encoded, hashAlgo);
+          return {
+            valid: true,
+            error: null,
+            label: `${entry.address.slice(0, 6)}… (${entry.amount})`,
+            encodedHex: bytesToHex(encoded),
+            innerHashHex: null,
+            leafHex: bytesToHex(leafBytes),
+            leafBytes,
+            resolvedAmount: amount.toString()
+          };
+        }
+
+        // OpenZeppelin StandardMerkleTree double-hash: keccak256(bytes.concat(keccak256(abi.encode(addr, amt))))
+        const addrWord = new Uint8Array(32);
+        addrWord.set(addrBytes20, 12);
+        const abiEncoded = concatBytes(addrWord, amtBytes32);
+        const innerHash = hashBytes(abiEncoded, hashAlgo);
+        const leafBytes = hashBytes(innerHash, hashAlgo);
+        return {
+          valid: true,
+          error: null,
+          label: `${entry.address.slice(0, 6)}… (${entry.amount})`,
+          encodedHex: bytesToHex(abiEncoded),
+          innerHashHex: bytesToHex(innerHash),
+          leafHex: bytesToHex(leafBytes),
+          leafBytes,
+          resolvedAmount: amount.toString()
+        };
+      }
+
+      /* ========================================
+         Merkle Tree Engine
+         ======================================== */
+      function compareBytes(a, b) {
+        for (let i = 0; i < Math.min(a.length, b.length); i++) {
+          if (a[i] !== b[i]) return a[i] - b[i];
+        }
+        return a.length - b.length;
+      }
+
+      function hashPair(left, right, sortPairs, hashAlgo) {
+        let first = left;
+        let second = right;
+        let swapped = false;
+        if (sortPairs && compareBytes(left, right) > 0) {
+          first = right;
+          second = left;
+          swapped = true;
+        }
+        const combined = concatBytes(first, second);
+        return {
+          bytes: hashBytes(combined, hashAlgo),
+          swapped,
+          leftHex: bytesToHex(first),
+          rightHex: bytesToHex(second)
+        };
+      }
+
+      function buildMerkleTree(leavesData, options) {
+        if (leavesData.length === 0) return null;
+
+        let workingLeaves = leavesData.map((l, idx) => ({ ...l, origIdx: idx }));
+        if (options.sortLeaves) {
+          workingLeaves.sort((a, b) => compareBytes(a.leafBytes, b.leafBytes));
+        }
+
+        // levels[0] = leaves, levels[top] = [root]
+        const levels = [];
+        levels.push(
+          workingLeaves.map((l, pos) => ({
+            id: `0-${pos}`,
+            level: 0,
+            pos,
+            bytes: l.leafBytes,
+            hex: l.leafHex,
+            leafHex: l.leafHex,
+            label: l.label,
+            origIdx: l.origIdx,
+            entry: l.entry,
+            innerHashHex: l.innerHashHex,
+            encodedHex: l.encodedHex,
+            resolvedAmount: l.resolvedAmount,
+            leftChild: null,
+            rightChild: null,
+            promoted: false
+          }))
+        );
+
+        let cur = levels[0];
+        let levelIdx = 1;
+        while (cur.length > 1) {
+          const next = [];
+          for (let i = 0; i < cur.length; i += 2) {
+            if (i + 1 < cur.length) {
+              const leftNode = cur[i];
+              const rightNode = cur[i + 1];
+              const paired = hashPair(leftNode.bytes, rightNode.bytes, options.sortPairs, options.hashAlgo);
+              next.push({
+                id: `${levelIdx}-${next.length}`,
+                level: levelIdx,
+                pos: next.length,
+                bytes: paired.bytes,
+                hex: bytesToHex(paired.bytes),
+                label: null,
+                leftChild: leftNode.id,
+                rightChild: rightNode.id,
+                swapped: paired.swapped,
+                promoted: false
+              });
+            } else {
+              // Promote odd trailing node up one level (compatible with OZ MerkleProof.sol)
+              const oddNode = cur[i];
+              next.push({
+                id: `${levelIdx}-${next.length}`,
+                level: levelIdx,
+                pos: next.length,
+                bytes: oddNode.bytes,
+                hex: oddNode.hex,
+                label: oddNode.label,
+                leftChild: oddNode.id,
+                rightChild: null,
+                promoted: true
+              });
+            }
+          }
+          levels.push(next);
+          cur = next;
+          levelIdx++;
+        }
+
+        const rootNode = levels[levels.length - 1][0];
+        return {
+          levels, // bottom-up: levels[0] = leaves, levels[last] = [root]
+          rootHex: rootNode.hex,
+          depth: levels.length - 1
+        };
+      }
+
+      function getProofForOrigIndex(tree, origIdx, options) {
+        if (!tree) return null;
+        const leafPos = tree.levels[0].findIndex((n) => n.origIdx === origIdx);
+        if (leafPos === -1) return null;
+
+        const proof = [];
+        const proofNodeIds = new Set();
+        const pathNodeIds = new Set();
+        const steps = [];
+
+        let idx = leafPos;
+        let currentNode = tree.levels[0][idx];
+        pathNodeIds.add(currentNode.id);
+
+        for (let lvl = 0; lvl < tree.levels.length - 1; lvl++) {
+          const row = tree.levels[lvl];
+          const isRight = idx % 2 === 1;
+          const siblingIdx = isRight ? idx - 1 : idx + 1;
+          const parentIdx = Math.floor(idx / 2);
+          const parentNode = tree.levels[lvl + 1][parentIdx];
+          pathNodeIds.add(parentNode.id);
+
+          if (siblingIdx < row.length) {
+            const sib = row[siblingIdx];
+            proof.push(sib.hex);
+            proofNodeIds.add(sib.id);
+            const combined = hashPair(currentNode.bytes, sib.bytes, options.sortPairs, options.hashAlgo);
+            steps.push({
+              step: proof.length,
+              currentHex: currentNode.hex,
+              siblingHex: sib.hex,
+              siblingSide: isRight ? "left" : "right",
+              swapped: combined.swapped,
+              resultHex: bytesToHex(combined.bytes),
+              promoted: false
+            });
+          } else {
+            steps.push({
+              step: null,
+              currentHex: currentNode.hex,
+              siblingHex: null,
+              resultHex: parentNode.hex,
+              promoted: true
+            });
+          }
+
+          idx = parentIdx;
+          currentNode = parentNode;
+        }
+
+        return {
+          leafNode: tree.levels[0][leafPos],
+          proof,
+          proofNodeIds,
+          pathNodeIds,
+          steps
+        };
+      }
+
+      /* ========================================
+         Presets & State
+         ======================================== */
+      const PRESETS = {
+        airdrop: {
+          encodingMode: "oz-standard",
+          hashAlgo: "keccak256",
+          sortPairs: true,
+          sortLeaves: true,
+          multiply1e18: true,
+          entries: [
+            { address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", amount: "1500" },
+            { address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC", amount: "2400" },
+            { address: "0x90F79bf6EB2c4f870365E785982E1f101E93b906", amount: "800" },
+            { address: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65", amount: "4200" },
+            { address: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc", amount: "650" },
+            { address: "0x976EA74026E726554dB657fA54763abd0C3a0aa9", amount: "1000" }
+          ]
+        },
+        nft: {
+          encodingMode: "address-only",
+          hashAlgo: "keccak256",
+          sortPairs: true,
+          sortLeaves: true,
+          multiply1e18: false,
+          entries: [
+            { address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", amount: "1" },
+            { address: "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B", amount: "1" },
+            { address: "0xBE0eB53F46cd790Cd13851d5EFf43D12404d33E8", amount: "1" },
+            { address: "0xF977814e90dA44bFA03b6295A0616a897441aceC", amount: "1" }
+          ]
+        },
+        dao: {
+          encodingMode: "packed-airdrop",
+          hashAlgo: "keccak256",
+          sortPairs: true,
+          sortLeaves: false,
+          multiply1e18: false,
+          entries: [
+            { address: "0x1111111111111111111111111111111111111111", amount: "100000" },
+            { address: "0x2222222222222222222222222222222222222222", amount: "250000" },
+            { address: "0x3333333333333333333333333333333333333333", amount: "500000" },
+            { address: "0x4444444444444444444444444444444444444444", amount: "75000" },
+            { address: "0x5555555555555555555555555555555555555555", amount: "125000" }
+          ]
+        },
+        minimal: {
+          encodingMode: "raw-text",
+          hashAlgo: "sha256",
+          sortPairs: true,
+          sortLeaves: false,
+          multiply1e18: false,
+          entries: [
+            { raw: "alice:100", address: "alice:100", amount: "" },
+            { raw: "bob:200", address: "bob:200", amount: "" },
+            { raw: "carol:300", address: "carol:300", amount: "" },
+            { raw: "dave:400", address: "dave:400", amount: "" }
+          ]
+        }
+      };
+
+      const state = {
+        encodingMode: "oz-standard",
+        hashAlgo: "keccak256",
+        sortPairs: true,
+        sortLeaves: true,
+        multiply1e18: true,
+        inputMode: "table",
+        entries: PRESETS.airdrop.entries.map((e) => ({ ...e })),
+        selectedOrigIdx: 0,
+        inspectedNodeId: null,
+        activeTab: "tree",
+        zoom: 1,
+        lastTree: null,
+        lastProofInfo: null
+      };
+
+      /* ========================================
+         DOM References
+         ======================================== */
+      const el = {
+        btnTheme: document.getElementById("btnTheme"),
+        btnExportJson: document.getElementById("btnExportJson"),
+        btnCopyRoot: document.getElementById("btnCopyRoot"),
+        merkleRootOutput: document.getElementById("merkleRootOutput"),
+        badgeAlgo: document.getElementById("badgeAlgo"),
+        badgeCompat: document.getElementById("badgeCompat"),
+        statLeaves: document.getElementById("statLeaves"),
+        statDepth: document.getElementById("statDepth"),
+        statProofLen: document.getElementById("statProofLen"),
+        encodingMode: document.getElementById("encodingMode"),
+        hashAlgo: document.getElementById("hashAlgo"),
+        optSortPairs: document.getElementById("optSortPairs"),
+        optSortLeaves: document.getElementById("optSortLeaves"),
+        optEtherUnits: document.getElementById("optEtherUnits"),
+        amountUnitWrap: document.getElementById("amountUnitWrap"),
+        validationAlert: document.getElementById("validationAlert"),
+        modeTableBtn: document.getElementById("modeTableBtn"),
+        modeBulkBtn: document.getElementById("modeBulkBtn"),
+        tableEditorWrap: document.getElementById("tableEditorWrap"),
+        bulkEditorWrap: document.getElementById("bulkEditorWrap"),
+        leafList: document.getElementById("leafList"),
+        btnAddRow: document.getElementById("btnAddRow"),
+        bulkInput: document.getElementById("bulkInput"),
+        btnApplyBulk: document.getElementById("btnApplyBulk"),
+        selectedLeafChip: document.getElementById("selectedLeafChip"),
+        treeSvg: document.getElementById("treeSvg"),
+        btnZoomOut: document.getElementById("btnZoomOut"),
+        btnZoomReset: document.getElementById("btnZoomReset"),
+        btnZoomIn: document.getElementById("btnZoomIn"),
+        inspectorTitle: document.getElementById("inspectorTitle"),
+        inspectorHash: document.getElementById("inspectorHash"),
+        inspectorMeta: document.getElementById("inspectorMeta"),
+        btnCopyNodeHash: document.getElementById("btnCopyNodeHash"),
+        leafDetailBox: document.getElementById("leafDetailBox"),
+        btnCopyLeafHash: document.getElementById("btnCopyLeafHash"),
+        proofCountLabel: document.getElementById("proofCountLabel"),
+        proofJsonBox: document.getElementById("proofJsonBox"),
+        btnCopyProof: document.getElementById("btnCopyProof"),
+        btnLoadIntoVerifier: document.getElementById("btnLoadIntoVerifier"),
+        traceList: document.getElementById("traceList"),
+        verifyRoot: document.getElementById("verifyRoot"),
+        verifyLeaf: document.getElementById("verifyLeaf"),
+        verifyProof: document.getElementById("verifyProof"),
+        verifyVerdict: document.getElementById("verifyVerdict"),
+        verifyVerdictText: document.getElementById("verifyVerdictText"),
+        verifyVerdictHash: document.getElementById("verifyVerdictHash"),
+        btnVerifySync: document.getElementById("btnVerifySync"),
+        btnVerifyTamper: document.getElementById("btnVerifyTamper"),
+        solidityOutput: document.getElementById("solidityOutput"),
+        btnCopySolidity: document.getElementById("btnCopySolidity")
+      };
+
+      /* ========================================
+         Theme & Clipboard Utilities
+         ======================================== */
+      function updateThemeButtonLabel() {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        el.btnTheme.textContent = cur === "dark" ? "Light Mode" : "Dark Mode";
+      }
+
+      function toggleTheme() {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        const next = cur === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        try {
+          localStorage.setItem("merkle_studio_theme", next);
+        } catch (e) {}
+        updateThemeButtonLabel();
+        renderTreeSvg();
+      }
+
+      function copyWithFeedback(btn, text) {
+        if (!text) return;
+        const orig = btn.textContent;
+        const done = () => {
+          btn.textContent = "Copied!";
+          setTimeout(() => {
+            btn.textContent = orig;
+          }, 1200);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => {
+            fallbackCopy(text);
+            done();
+          });
+        } else {
+          fallbackCopy(text);
+          done();
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+        } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      /* ========================================
+         Render Leaf Table & Bulk Text
+         ======================================== */
+      function renderLeafRows() {
+        el.leafList.innerHTML = "";
+        const isPairMode = state.encodingMode === "oz-standard" || state.encodingMode === "packed-airdrop";
+
+        state.entries.forEach((entry, idx) => {
+          const row = document.createElement("div");
+          row.className = "leaf-row" + (idx === state.selectedOrigIdx ? " selected" : "");
+
+          const numBtn = document.createElement("button");
+          numBtn.type = "button";
+          numBtn.className = "leaf-select-btn";
+          numBtn.textContent = String(idx);
+          numBtn.title = `Select leaf #${idx} and inspect proof`;
+          numBtn.addEventListener("click", () => {
+            state.selectedOrigIdx = idx;
+            state.inspectedNodeId = null;
+            recomputeAndRender();
+          });
+
+          const fields = document.createElement("div");
+          fields.className = "leaf-fields" + (isPairMode ? "" : " single-col");
+
+          const primaryInput = document.createElement("input");
+          primaryInput.type = "text";
+          primaryInput.value = state.encodingMode === "raw-text" ? (entry.raw !== undefined ? entry.raw : entry.address) : entry.address;
+          primaryInput.placeholder = state.encodingMode === "raw-text" ? "Leaf text (e.g. alice:100)" : "0xAddress...";
+          primaryInput.setAttribute("aria-label", `Leaf ${idx} primary value`);
+          primaryInput.addEventListener("input", (e) => {
+            if (state.encodingMode === "raw-text") {
+              state.entries[idx].raw = e.target.value;
+            } else {
+              state.entries[idx].address = e.target.value;
+            }
+            state.selectedOrigIdx = idx;
+            recomputeCoreOnly();
+          });
+          fields.appendChild(primaryInput);
+
+          if (isPairMode) {
+            const amtInput = document.createElement("input");
+            amtInput.type = "text";
+            amtInput.value = entry.amount || "";
+            amtInput.placeholder = state.multiply1e18 ? "Tokens (e.g. 100)" : "Wei uint256";
+            amtInput.setAttribute("aria-label", `Leaf ${idx} amount`);
+            amtInput.addEventListener("input", (e) => {
+              state.entries[idx].amount = e.target.value;
+              state.selectedOrigIdx = idx;
+              recomputeCoreOnly();
+            });
+            fields.appendChild(amtInput);
+          }
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "row-del-btn";
+          delBtn.textContent = "×";
+          delBtn.title = `Remove entry ${idx}`;
+          delBtn.disabled = state.entries.length <= 1;
+          delBtn.addEventListener("click", () => {
+            if (state.entries.length <= 1) return;
+            state.entries.splice(idx, 1);
+            if (state.selectedOrigIdx >= state.entries.length) {
+              state.selectedOrigIdx = state.entries.length - 1;
+            }
+            recomputeAndRender();
+          });
+
+          row.append(numBtn, fields, delBtn);
+          el.leafList.appendChild(row);
+        });
+      }
+
+      function syncBulkTextarea() {
+        const isPairMode = state.encodingMode === "oz-standard" || state.encodingMode === "packed-airdrop";
+        el.bulkInput.value = state.entries
+          .map((e) => {
+            if (state.encodingMode === "raw-text") return e.raw !== undefined ? e.raw : e.address;
+            if (isPairMode) return `${e.address},${e.amount}`;
+            return e.address;
+          })
+          .join("\n");
+      }
+
+      /* ========================================
+         SVG Merkle Tree Renderer
+         ======================================== */
+      function renderTreeSvg() {
+        const tree = state.lastTree;
+        const proofInfo = state.lastProofInfo;
+        const svg = el.treeSvg;
+        svg.innerHTML = "";
+
+        if (!tree) {
+          svg.setAttribute("width", "600");
+          svg.setAttribute("height", "240");
+          svg.setAttribute("viewBox", "0 0 600 240");
+          return;
+        }
+
+        const levelsTopDown = [...tree.levels].reverse();
+        const numLeaves = tree.levels[0].length;
+        const nodeW = numLeaves > 16 ? 76 : 92;
+        const nodeH = 36;
+        const hGap = numLeaves > 16 ? 10 : 14;
+        const vGap = 40;
+        const padX = 20;
+        const padY = 16;
+
+        const maxCols = numLeaves;
+        const width = Math.max(580, maxCols * (nodeW + hGap) + padX * 2);
+        const height = levelsTopDown.length * (nodeH + vGap) + padY * 2 - vGap + 8;
+
+        svg.setAttribute("width", String(Math.round(width * state.zoom)));
+        svg.setAttribute("height", String(Math.round(height * state.zoom)));
+        svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+        // Compute deterministic x,y positions bottom-up so parents sit centered above their children
+        const positions = new Map();
+        const bottomY = height - padY - nodeH;
+        const totalLeavesWidth = numLeaves * nodeW + (numLeaves - 1) * hGap;
+        const startX = (width - totalLeavesWidth) / 2;
+
+        tree.levels[0].forEach((node, i) => {
+          positions.set(node.id, {
+            x: startX + i * (nodeW + hGap),
+            y: bottomY
+          });
+        });
+
+        for (let lvl = 1; lvl < tree.levels.length; lvl++) {
+          const y = bottomY - lvl * (nodeH + vGap);
+          tree.levels[lvl].forEach((node) => {
+            const leftPos = positions.get(node.leftChild);
+            const rightPos = node.rightChild ? positions.get(node.rightChild) : null;
+            const x = rightPos ? (leftPos.x + rightPos.x) / 2 : leftPos.x;
+            positions.set(node.id, { x, y });
+          });
+        }
+
+        const isDark = document.documentElement.getAttribute("data-theme") !== "light";
+        const colors = {
+          defaultFill: isDark ? "#1a1c26" : "#ffffff",
+          defaultStroke: isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.18)",
+          edgeDefault: isDark ? "rgba(255,255,255,0.15)" : "rgba(15,23,42,0.16)",
+          textMain: isDark ? "#f1f2f6" : "#111827",
+          textSub: isDark ? "#9aa0b4" : "#4b5563",
+          accent: "#6d5efc",
+          green: "#34c98a",
+          cyan: "#38bdf8",
+          amber: "#e7a13a"
+        };
+
+        const ns = "http://www.w3.org/2000/svg";
+        const edgeLayer = document.createElementNS(ns, "g");
+        const nodeLayer = document.createElementNS(ns, "g");
+
+        // Draw edges
+        for (let lvl = 1; lvl < tree.levels.length; lvl++) {
+          tree.levels[lvl].forEach((node) => {
+            const pPos = positions.get(node.id);
+            [node.leftChild, node.rightChild].filter(Boolean).forEach((childId) => {
+              const cPos = positions.get(childId);
+              const x1 = pPos.x + nodeW / 2;
+              const y1 = pPos.y + nodeH;
+              const x2 = cPos.x + nodeW / 2;
+              const y2 = cPos.y;
+              const midY = (y1 + y2) / 2;
+
+              const onPath = proofInfo && proofInfo.pathNodeIds.has(node.id) && proofInfo.pathNodeIds.has(childId);
+              const toProof = proofInfo && proofInfo.pathNodeIds.has(node.id) && proofInfo.proofNodeIds.has(childId);
+
+              const path = document.createElementNS(ns, "path");
+              path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+              path.setAttribute("fill", "none");
+              path.setAttribute("stroke", onPath ? colors.accent : toProof ? colors.cyan : colors.edgeDefault);
+              path.setAttribute("stroke-width", onPath || toProof ? "2.4" : "1.3");
+              if (node.promoted) path.setAttribute("stroke-dasharray", "5 4");
+              edgeLayer.appendChild(path);
+            });
+          });
+        }
+
+        // Draw nodes
+        tree.levels.forEach((row, lvl) => {
+          const isRootLevel = lvl === tree.levels.length - 1;
+          row.forEach((node) => {
+            const pos = positions.get(node.id);
+            const isSelectedLeaf = proofInfo && proofInfo.leafNode.id === node.id;
+            const isSibling = proofInfo && proofInfo.proofNodeIds.has(node.id);
+            const isPath = proofInfo && proofInfo.pathNodeIds.has(node.id);
+
+            let stroke = colors.defaultStroke;
+            let fill = colors.defaultFill;
+            let strokeWidth = "1.3";
+
+            if (isSelectedLeaf) {
+              stroke = colors.green;
+              fill = isDark ? "rgba(52, 201, 138, 0.18)" : "rgba(52, 201, 138, 0.14)";
+              strokeWidth = "2.2";
+            } else if (isSibling) {
+              stroke = colors.cyan;
+              fill = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(56, 189, 248, 0.14)";
+              strokeWidth = "2.2";
+            } else if (isPath || isRootLevel) {
+              stroke = colors.accent;
+              fill = isDark ? "rgba(109, 94, 252, 0.18)" : "rgba(109, 94, 252, 0.11)";
+              strokeWidth = "2";
+            } else if (node.promoted) {
+              stroke = colors.amber;
+            }
+
+            const g = document.createElementNS(ns, "g");
+            g.setAttribute("class", "tree-node");
+            g.setAttribute("tabindex", "0");
+            g.setAttribute("role", "button");
+            g.setAttribute("aria-label", `${isRootLevel ? "Root" : lvl === 0 ? `Leaf ${node.origIdx}` : `Node ${node.id}`} ${node.hex}`);
+
+            const rect = document.createElementNS(ns, "rect");
+            rect.setAttribute("x", String(pos.x));
+            rect.setAttribute("y", String(pos.y));
+            rect.setAttribute("width", String(nodeW));
+            rect.setAttribute("height", String(nodeH));
+            rect.setAttribute("rx", "8");
+            rect.setAttribute("fill", fill);
+            rect.setAttribute("stroke", stroke);
+            rect.setAttribute("stroke-width", strokeWidth);
+            if (state.inspectedNodeId === node.id) {
+              rect.setAttribute("stroke-dasharray", "3 2");
+            }
+
+            const topLabel = document.createElementNS(ns, "text");
+            topLabel.setAttribute("x", String(pos.x + nodeW / 2));
+            topLabel.setAttribute("y", String(pos.y + 13));
+            topLabel.setAttribute("text-anchor", "middle");
+            topLabel.setAttribute("fill", colors.textSub);
+            topLabel.setAttribute("font-family", "Nunito, sans-serif");
+            topLabel.setAttribute("font-size", "9.5");
+            topLabel.setAttribute("font-weight", "700");
+            topLabel.textContent = isRootLevel ? "ROOT" : lvl === 0 ? `Leaf #${node.origIdx}` : node.promoted ? `L${lvl} (promo)` : `L${lvl} #${node.pos}`;
+
+            const hexLabel = document.createElementNS(ns, "text");
+            hexLabel.setAttribute("x", String(pos.x + nodeW / 2));
+            hexLabel.setAttribute("y", String(pos.y + 27));
+            hexLabel.setAttribute("text-anchor", "middle");
+            hexLabel.setAttribute("fill", colors.textMain);
+            hexLabel.setAttribute("font-family", "JetBrains Mono, monospace");
+            hexLabel.setAttribute("font-size", "10");
+            hexLabel.setAttribute("font-weight", "600");
+            hexLabel.textContent = `${node.hex.slice(0, 6)}…${node.hex.slice(-4)}`;
+
+            const activateNode = () => {
+              state.inspectedNodeId = node.id;
+              if (lvl === 0) {
+                state.selectedOrigIdx = node.origIdx;
+                recomputeCoreOnly();
+              } else {
+                updateNodeInspector(node);
+                renderTreeSvg();
+              }
+            };
+
+            g.addEventListener("click", activateNode);
+            g.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                activateNode();
+              }
+            });
+
+            g.append(rect, topLabel, hexLabel);
+            nodeLayer.appendChild(g);
+          });
+        });
+
+        svg.append(edgeLayer, nodeLayer);
+      }
+
+      function updateNodeInspector(node) {
+        if (!node) {
+          el.inspectorTitle.textContent = "Merkle Node Inspector";
+          el.inspectorHash.textContent = "—";
+          el.inspectorMeta.textContent = "Select any node to inspect its full 32-byte hash.";
+          return;
+        }
+        const isLeaf = node.level === 0;
+        const isRoot = state.lastTree && node.level === state.lastTree.levels.length - 1;
+        el.inspectorTitle.textContent = isRoot ? "Merkle Root Node" : isLeaf ? `Leaf #${node.origIdx} — ${node.label}` : `Internal Node (Level ${node.level}, Index ${node.pos})`;
+        el.inspectorHash.textContent = node.hex;
+        if (isLeaf) {
+          el.inspectorMeta.textContent = node.innerHashHex ? `Double-hashed leaf (OZ Standard). Inner abi.encode hash: ${node.innerHashHex}` : `Encoded bytes: ${node.encodedHex}`;
+        } else if (node.promoted) {
+          el.inspectorMeta.textContent = `Odd trailing node promoted directly from child ${node.leftChild}.`;
+        } else {
+          el.inspectorMeta.textContent = `Combined from ${node.leftChild} + ${node.rightChild}${node.swapped ? " (sorted: right < left)" : ""}.`;
+        }
+      }
+
+      /* ========================================
+         Proof Details, Verifier & Solidity Gen
+         ======================================== */
+      function renderProofTab(proofInfo) {
+        if (!proofInfo) {
+          el.leafDetailBox.textContent = "—";
+          el.proofJsonBox.textContent = "[]";
+          el.proofCountLabel.textContent = "0";
+          el.traceList.innerHTML = "";
+          return;
+        }
+
+        const n = proofInfo.leafNode;
+        const lines = [`Leaf Index (input): #${n.origIdx}`, `Label:              ${n.label}`];
+        if (n.resolvedAmount) lines.push(`Resolved uint256:   ${n.resolvedAmount}`);
+        lines.push(`Encoded Payload:    ${n.encodedHex}`);
+        if (n.innerHashHex) lines.push(`Inner Hash:         ${n.innerHashHex}`);
+        lines.push(`Leaf Hash:          ${n.leafHex}`);
+
+        el.leafDetailBox.textContent = lines.join("\n");
+        el.proofCountLabel.textContent = String(proofInfo.proof.length);
+        el.proofJsonBox.textContent = JSON.stringify(proofInfo.proof, null, 2);
+
+        el.traceList.innerHTML = "";
+        if (proofInfo.steps.length === 0) {
+          const single = document.createElement("div");
+          single.className = "notice-box notice-info";
+          single.textContent = "Single-leaf tree: Leaf hash equals the Merkle Root directly (proof = []).";
+          el.traceList.appendChild(single);
+          return;
+        }
+
+        proofInfo.steps.forEach((st) => {
+          const card = document.createElement("div");
+          card.className = "trace-step";
+          const head = document.createElement("div");
+          head.className = "trace-step-head";
+          if (st.promoted) {
+            head.innerHTML = `<span>Odd Node Promoted</span><span class="badge badge-amber">No Sibling</span>`;
+            const body = document.createElement("code");
+            body.textContent = `Carried forward unchanged: ${st.resultHex}`;
+            card.append(head, body);
+          } else {
+            head.innerHTML = `<span>Step ${st.step}: Combine with proof[${st.step - 1}]</span><span class="badge badge-cyan">${st.swapped ? "Sorted (sib <= cur)" : "Ordered"}</span>`;
+            const body = document.createElement("code");
+            body.textContent = `current: ${st.currentHex}\nsibling: ${st.siblingHex}\n-> next: ${st.resultHex}`;
+            card.append(head, body);
+          }
+          el.traceList.appendChild(card);
+        });
+      }
+
+      function generateSolidityContract(rootHex) {
+        const algoWarn = state.hashAlgo === "sha256" ? "// Note: OpenZeppelin MerkleProof uses keccak256 for internal pairs.\n// Switch Hash Function to Keccak-256 for standard EVM compatibility.\n\n" : "";
+
+        let leafComputeLine = "";
+        let claimSignature = "";
+        let leafArgs = "";
+
+        if (state.encodingMode === "oz-standard") {
+          claimSignature = "function claim(address account, uint256 amount, bytes32[] calldata proof) external";
+          leafComputeLine = "bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(account, amount))));";
+          leafArgs = "account, amount";
+        } else if (state.encodingMode === "packed-airdrop") {
+          claimSignature = "function claim(address account, uint256 amount, bytes32[] calldata proof) external";
+          leafComputeLine = "bytes32 leaf = keccak256(abi.encodePacked(account, amount));";
+          leafArgs = "account, amount";
+        } else if (state.encodingMode === "address-only") {
+          claimSignature = "function claim(address account, bytes32[] calldata proof) external";
+          leafComputeLine = "bytes32 leaf = keccak256(abi.encodePacked(account));";
+          leafArgs = "account";
+        } else {
+          claimSignature = "function claim(string calldata payload, bytes32[] calldata proof) external";
+          leafComputeLine = "bytes32 leaf = keccak256(bytes(payload));";
+          leafArgs = "payload";
+        }
+
+        return `${algoWarn}// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
+
+contract MerkleAirdrop {
+    bytes32 public immutable merkleRoot = ${rootHex || "0x" + "0".repeat(64)};
+    mapping(bytes32 => bool) public claimed;
+
+    error InvalidProof();
+    error AlreadyClaimed();
+
+    ${claimSignature} {
+        ${leafComputeLine}
+        if (claimed[leaf]) revert AlreadyClaimed();
+        if (!MerkleProof.verifyCalldata(proof, merkleRoot, leaf)) revert InvalidProof();
+
+        claimed[leaf] = true;
+        // Transfer tokens or mint NFT using (${leafArgs})
+    }
+}`;
+      }
+
+      function runStandaloneVerifier() {
+        const rootHex = el.verifyRoot.value.trim().toLowerCase();
+        const leafRaw = el.verifyLeaf.value.trim();
+        let proofArr;
+
+        try {
+          proofArr = JSON.parse(el.verifyProof.value.trim() || "[]");
+          if (!Array.isArray(proofArr)) throw new Error("Proof must be a JSON array");
+        } catch (err) {
+          el.verifyVerdict.className = "verdict-banner verdict-invalid";
+          el.verifyVerdictText.textContent = "Invalid Proof JSON array";
+          el.verifyVerdictHash.textContent = "";
+          return;
+        }
+
+        const rootBytes = hexToBytes(rootHex);
+        if (!rootBytes || rootBytes.length !== 32) {
+          el.verifyVerdict.className = "verdict-banner verdict-invalid";
+          el.verifyVerdictText.textContent = "Expected Root must be a 32-byte 0x hex string";
+          el.verifyVerdictHash.textContent = "";
+          return;
+        }
+
+        let currentBytes = null;
+        if (/^0x[0-9a-fA-F]{64}$/.test(leafRaw)) {
+          currentBytes = hexToBytes(leafRaw);
+        } else {
+          const parts = leafRaw.split(",").map((s) => s.trim());
+          const synthetic = state.encodingMode === "raw-text" ? { raw: leafRaw } : { address: parts[0] || "", amount: parts[1] || "0" };
+          const hashed = encodeAndHashLeaf(synthetic, state.encodingMode, state.hashAlgo, state.multiply1e18);
+          if (!hashed.valid) {
+            el.verifyVerdict.className = "verdict-banner verdict-invalid";
+            el.verifyVerdictText.textContent = `Leaf error: ${hashed.error}`;
+            el.verifyVerdictHash.textContent = "";
+            return;
+          }
+          currentBytes = hashed.leafBytes;
+        }
+
+        for (let i = 0; i < proofArr.length; i++) {
+          const sibBytes = hexToBytes(String(proofArr[i] || ""));
+          if (!sibBytes || sibBytes.length !== 32) {
+            el.verifyVerdict.className = "verdict-banner verdict-invalid";
+            el.verifyVerdictText.textContent = `Proof item [${i}] is not a valid bytes32 hex string`;
+            el.verifyVerdictHash.textContent = "";
+            return;
+          }
+          currentBytes = hashPair(currentBytes, sibBytes, state.sortPairs, state.hashAlgo).bytes;
+        }
+
+        const computedHex = bytesToHex(currentBytes).toLowerCase();
+        const isMatch = computedHex === rootHex;
+        el.verifyVerdict.className = "verdict-banner " + (isMatch ? "verdict-valid" : "verdict-invalid");
+        el.verifyVerdictText.textContent = isMatch ? "VALID PROOF — Computed root matches!" : "INVALID PROOF — Computed root mismatch";
+        el.verifyVerdictHash.textContent = `Computed: ${computedHex.slice(0, 10)}…${computedHex.slice(-8)}`;
+      }
+
+      function syncVerifierFromSelected() {
+        if (!state.lastTree || !state.lastProofInfo) return;
+        el.verifyRoot.value = state.lastTree.rootHex;
+        const entry = state.lastProofInfo.leafNode.entry;
+        if (state.encodingMode === "raw-text") {
+          el.verifyLeaf.value = entry.raw !== undefined ? entry.raw : entry.address;
+        } else if (state.encodingMode === "address-only") {
+          el.verifyLeaf.value = entry.address;
+        } else {
+          el.verifyLeaf.value = `${entry.address},${entry.amount}`;
+        }
+        el.verifyProof.value = JSON.stringify(state.lastProofInfo.proof);
+        runStandaloneVerifier();
+      }
+
+      /* ========================================
+         Core Compute & Render Orchestration
+         ======================================== */
+      function recomputeCoreOnly() {
+        const isPairMode = state.encodingMode === "oz-standard" || state.encodingMode === "packed-airdrop";
+        el.amountUnitWrap.style.display = isPairMode ? "inline-flex" : "none";
+
+        const encodedLeaves = [];
+        const errors = [];
+        const seenHex = new Set();
+        let dupCount = 0;
+
+        state.entries.forEach((entry, idx) => {
+          const res = encodeAndHashLeaf(entry, state.encodingMode, state.hashAlgo, state.multiply1e18);
+          if (!res.valid) {
+            errors.push(`Row #${idx}: ${res.error}`);
+          } else {
+            if (seenHex.has(res.leafHex)) dupCount++;
+            seenHex.add(res.leafHex);
+            encodedLeaves.push({ ...res, entry });
+          }
+        });
+
+        // Update selected row highlights without destroying active input focus
+        const rowEls = el.leafList.querySelectorAll(".leaf-row");
+        rowEls.forEach((rowEl, idx) => {
+          rowEl.classList.toggle("selected", idx === state.selectedOrigIdx);
+        });
+
+        if (errors.length > 0) {
+          el.validationAlert.className = "notice-box notice-error";
+          el.validationAlert.style.display = "block";
+          el.validationAlert.textContent = errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : "");
+        } else if (dupCount > 0) {
+          el.validationAlert.className = "notice-box notice-warn";
+          el.validationAlert.style.display = "block";
+          el.validationAlert.textContent = `Warning: ${dupCount} duplicate leaf hash(es) detected. Duplicate leaves produce identical proofs.`;
+        } else {
+          el.validationAlert.style.display = "none";
+        }
+
+        const options = {
+          sortPairs: state.sortPairs,
+          sortLeaves: state.sortLeaves,
+          hashAlgo: state.hashAlgo
+        };
+
+        const tree = buildMerkleTree(encodedLeaves, options);
+        state.lastTree = tree;
+
+        const proofInfo = tree ? getProofForOrigIndex(tree, state.selectedOrigIdx, options) || getProofForOrigIndex(tree, encodedLeaves[0].origIdx, options) : null;
+        state.lastProofInfo = proofInfo;
+
+        el.badgeAlgo.textContent = state.hashAlgo === "keccak256" ? "Keccak-256" : "SHA-256";
+        el.badgeCompat.textContent = state.sortPairs && state.hashAlgo === "keccak256" ? "OZ MerkleProof.sol Ready" : "Custom Pair Order";
+        el.badgeCompat.className = "badge " + (state.sortPairs && state.hashAlgo === "keccak256" ? "badge-green" : "badge-amber");
+
+        el.merkleRootOutput.textContent = tree ? tree.rootHex : "Fix invalid rows to compute root";
+        el.statLeaves.textContent = String(encodedLeaves.length);
+        el.statDepth.textContent = tree ? String(tree.depth) : "0";
+        el.statProofLen.textContent = proofInfo ? String(proofInfo.proof.length) : "0";
+        el.selectedLeafChip.textContent = proofInfo ? `Leaf #${proofInfo.leafNode.origIdx} selected` : "No valid leaf";
+
+        renderTreeSvg();
+        renderProofTab(proofInfo);
+
+        if (proofInfo && (!state.inspectedNodeId || proofInfo.leafNode.id === state.inspectedNodeId)) {
+          updateNodeInspector(proofInfo.leafNode);
+        } else if (tree && state.inspectedNodeId) {
+          const found = tree.levels.flat().find((n) => n.id === state.inspectedNodeId);
+          updateNodeInspector(found || (proofInfo && proofInfo.leafNode));
+        }
+
+        el.solidityOutput.textContent = generateSolidityContract(tree ? tree.rootHex : "");
+        if (!el.verifyRoot.value) syncVerifierFromSelected();
+        else runStandaloneVerifier();
+      }
+
+      function recomputeAndRender() {
+        renderLeafRows();
+        syncBulkTextarea();
+        recomputeCoreOnly();
+      }
+
+      /* ========================================
+         Event Wiring
+         ======================================== */
+      el.btnTheme.addEventListener("click", toggleTheme);
+
+      document.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const p = PRESETS[btn.dataset.preset];
+          state.encodingMode = p.encodingMode;
+          state.hashAlgo = p.hashAlgo;
+          state.sortPairs = p.sortPairs;
+          state.sortLeaves = p.sortLeaves;
+          state.multiply1e18 = p.multiply1e18;
+          state.entries = p.entries.map((e) => ({ ...e }));
+          state.selectedOrigIdx = 0;
+          state.inspectedNodeId = null;
+
+          el.encodingMode.value = p.encodingMode;
+          el.hashAlgo.value = p.hashAlgo;
+          el.optSortPairs.checked = p.sortPairs;
+          el.optSortLeaves.checked = p.sortLeaves;
+          el.optEtherUnits.checked = p.multiply1e18;
+          el.verifyRoot.value = "";
+          recomputeAndRender();
+        });
+      });
+
+      el.encodingMode.addEventListener("change", (e) => {
+        state.encodingMode = e.target.value;
+        el.verifyRoot.value = "";
+        recomputeAndRender();
+      });
+
+      el.hashAlgo.addEventListener("change", (e) => {
+        state.hashAlgo = e.target.value;
+        el.verifyRoot.value = "";
+        recomputeAndRender();
+      });
+
+      el.optSortPairs.addEventListener("change", (e) => {
+        state.sortPairs = e.target.checked;
+        el.verifyRoot.value = "";
+        recomputeCoreOnly();
+      });
+
+      el.optSortLeaves.addEventListener("change", (e) => {
+        state.sortLeaves = e.target.checked;
+        el.verifyRoot.value = "";
+        recomputeCoreOnly();
+      });
+
+      el.optEtherUnits.addEventListener("change", (e) => {
+        state.multiply1e18 = e.target.checked;
+        el.verifyRoot.value = "";
+        recomputeAndRender();
+      });
+
+      el.modeTableBtn.addEventListener("click", () => {
+        state.inputMode = "table";
+        el.modeTableBtn.classList.add("active");
+        el.modeTableBtn.setAttribute("aria-selected", "true");
+        el.modeBulkBtn.classList.remove("active");
+        el.modeBulkBtn.setAttribute("aria-selected", "false");
+        el.tableEditorWrap.style.display = "block";
+        el.bulkEditorWrap.style.display = "none";
+      });
+
+      el.modeBulkBtn.addEventListener("click", () => {
+        state.inputMode = "bulk";
+        el.modeBulkBtn.classList.add("active");
+        el.modeBulkBtn.setAttribute("aria-selected", "true");
+        el.modeTableBtn.classList.remove("active");
+        el.modeTableBtn.setAttribute("aria-selected", "false");
+        syncBulkTextarea();
+        el.tableEditorWrap.style.display = "none";
+        el.bulkEditorWrap.style.display = "block";
+      });
+
+      el.btnAddRow.addEventListener("click", () => {
+        const n = state.entries.length + 1;
+        const hexDigit = (n % 15 + 1).toString(16);
+        state.entries.push({
+          address: `0x${hexDigit.repeat(40)}`,
+          amount: "100",
+          raw: `user-${n}:100`
+        });
+        state.selectedOrigIdx = state.entries.length - 1;
+        recomputeAndRender();
+      });
+
+      el.btnApplyBulk.addEventListener("click", () => {
+        const lines = el.bulkInput.value
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) return;
+
+        state.entries = lines.map((line) => {
+          if (state.encodingMode === "raw-text") {
+            return { raw: line, address: line, amount: "" };
+          }
+          const parts = line.split(/[,\s]+/).filter(Boolean);
+          return {
+            address: parts[0] || "",
+            amount: parts[1] || "1"
+          };
+        });
+        state.selectedOrigIdx = 0;
+        el.verifyRoot.value = "";
+        el.modeTableBtn.click();
+        recomputeAndRender();
+      });
+
+      document.querySelectorAll("[data-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.tab;
+          state.activeTab = target;
+          document.querySelectorAll("[data-tab]").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-selected", on ? "true" : "false");
+          });
+          document.querySelectorAll(".tab-panel").forEach((p) => {
+            p.classList.toggle("active", p.id === `panel-${target}`);
+          });
+        });
+      });
+
+      el.btnZoomIn.addEventListener("click", () => {
+        state.zoom = Math.min(2, +(state.zoom + 0.15).toFixed(2));
+        el.btnZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
+        renderTreeSvg();
+      });
+
+      el.btnZoomOut.addEventListener("click", () => {
+        state.zoom = Math.max(0.55, +(state.zoom - 0.15).toFixed(2));
+        el.btnZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
+        renderTreeSvg();
+      });
+
+      el.btnZoomReset.addEventListener("click", () => {
+        state.zoom = 1;
+        el.btnZoomReset.textContent = "100%";
+        renderTreeSvg();
+      });
+
+      el.btnCopyRoot.addEventListener("click", () => copyWithFeedback(el.btnCopyRoot, state.lastTree ? state.lastTree.rootHex : ""));
+      el.btnCopyNodeHash.addEventListener("click", () => copyWithFeedback(el.btnCopyNodeHash, el.inspectorHash.textContent));
+      el.btnCopyLeafHash.addEventListener("click", () => copyWithFeedback(el.btnCopyLeafHash, state.lastProofInfo ? state.lastProofInfo.leafNode.leafHex : ""));
+      el.btnCopyProof.addEventListener("click", () => copyWithFeedback(el.btnCopyProof, el.proofJsonBox.textContent));
+      el.btnCopySolidity.addEventListener("click", () => copyWithFeedback(el.btnCopySolidity, el.solidityOutput.textContent));
+
+      el.btnLoadIntoVerifier.addEventListener("click", () => {
+        syncVerifierFromSelected();
+        document.querySelector('[data-tab="verify"]').click();
+      });
+
+      el.btnVerifySync.addEventListener("click", syncVerifierFromSelected);
+      el.btnVerifyTamper.addEventListener("click", () => {
+        syncVerifierFromSelected();
+        if (state.encodingMode === "raw-text") {
+          el.verifyLeaf.value = el.verifyLeaf.value + "-tampered";
+        } else if (state.encodingMode === "address-only") {
+          el.verifyLeaf.value = "0x000000000000000000000000000000000000dEaD";
+        } else {
+          const [addr, amt] = el.verifyLeaf.value.split(",");
+          el.verifyLeaf.value = `${addr},${Number(amt || 0) + 999}`;
+        }
+        runStandaloneVerifier();
+      });
+
+      [el.verifyRoot, el.verifyLeaf, el.verifyProof].forEach((input) => {
+        input.addEventListener("input", runStandaloneVerifier);
+      });
+
+      el.btnExportJson.addEventListener("click", () => {
+        if (!state.lastTree) return;
+        const options = { sortPairs: state.sortPairs, sortLeaves: state.sortLeaves, hashAlgo: state.hashAlgo };
+        const claims = {};
+        state.lastTree.levels[0].forEach((node) => {
+          const info = getProofForOrigIndex(state.lastTree, node.origIdx, options);
+          const key = node.entry.address || node.entry.raw || `leaf-${node.origIdx}`;
+          claims[key] = {
+            index: node.origIdx,
+            amount: node.resolvedAmount || node.entry.amount || null,
+            leaf: node.leafHex,
+            proof: info ? info.proof : []
+          };
+        });
+        const payload = JSON.stringify(
+          {
+            merkleRoot: state.lastTree.rootHex,
+            encoding: state.encodingMode,
+            hashAlgo: state.hashAlgo,
+            sortPairs: state.sortPairs,
+            claims
+          },
+          null,
+          2
+        );
+        const blob = new Blob([payload], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "merkle-airdrop-proofs.json";
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      // Boot
+      updateThemeButtonLabel();
+      recomputeAndRender();
+    </script>
+  </body>
+</html>

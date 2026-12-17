@@ -2811,6 +2811,31 @@
       "status": "live"
     },
     {
+      "id": "merkle-proof-studio",
+      "name": "Merkle Tree & Airdrop Proof Studio",
+      "shortDescription": "Build EVM Merkle trees, inspect Keccak-256 / SHA-256 proof paths visually, verify claims offline, and export Solidity contracts.",
+      "longDescription": "## Merkle Tree & Airdrop Proof Studio\n\nA self-contained Web3 developer workbench for constructing Ethereum & generic Merkle trees, inspecting interactive proof paths, verifying claims offline, and generating OpenZeppelin-compatible Solidity airdrop contracts.\n\n### Features\n\n- **Multiple Leaf Encodings:** Supports OpenZeppelin Standard (`keccak256(bytes.concat(keccak256(abi.encode(address, uint256))))`), Packed Solidity (`abi.encodePacked`), Address Allowlists, and Raw UTF-8 leaves\n- **Keccak-256 & SHA-256:** Pure client-side hashing with zero external runtime dependencies (works completely offline)\n- **Interactive SVG Tree:** Click any leaf or internal node to highlight sibling proof nodes (`bytes32[]`), root path, and promoted odd nodes with zoom controls\n- **Step-by-Step Proof Trace & Offline Verifier:** Inspect byte-level leaf payloads, copy proof JSON, test valid or tampered claims, and export complete claims JSON\n- **Solidity Contract Generator:** Generates ready-to-use OpenZeppelin v5 `MerkleProof.verifyCalldata` contracts tailored to your encoding\n- **Dark & Light Themes:** Responsive layout with automatic theme detection and persistent toggle",
+      "category": "utilities",
+      "tags": [
+        "airdrop",
+        "blockchain",
+        "ethereum",
+        "keccak256",
+        "merkle",
+        "solidity",
+        "verification",
+        "web3"
+      ],
+      "techStack": [
+        "CSS3",
+        "HTML5",
+        "SVG",
+        "Vanilla JS"
+      ],
+      "difficulty": "Medium",
+      "status": "live"
+    },
+    {
       "id": "meta-tag-generator",
       "name": "Meta Tag Generator",
       "shortDescription": "Generate essential HTML meta tags with a live preview and copy-ready code.",
